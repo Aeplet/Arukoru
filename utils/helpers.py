@@ -78,6 +78,8 @@ def get_string_by_action_type(actionType: ActionType) -> str:
             return "Removed Restriction From User"
         case ActionType.ApplyRestrictionToUser:
             return "Applied Restriction to User"
+        case ActionType.Speak:
+            return "used /speak"
         case _:
             return "(Unknown Action Type)"
 
@@ -178,7 +180,7 @@ async def handle_honeypot_action(user: discord.User, guild: discord.Guild, reaso
     except discord.Forbidden:
         pass
 
-async def post_action_log(action: ActionType, channel: discord.TextChannel = None, author: discord.User = None, reason: str = None, target: discord.User = None, color: discord.Color = None):
+async def post_action_log(action: ActionType, channel: discord.TextChannel = None, author: discord.User = None, reason: str = None, content: str = None, msgauthor: discord.User = None, target: discord.User = None, color: discord.Color = None):
     if channel == None:
         return
     embed = discord.Embed(
@@ -189,9 +191,12 @@ async def post_action_log(action: ActionType, channel: discord.TextChannel = Non
     if target is not None:
         embed.add_field(name="User", value=f"{target.mention} (`{target}`) (`{target.id}`)", inline=True) 
         embed.set_thumbnail(url=target.display_avatar.url)
+    if msgauthor is not None:
+        embed.add_field(name="Message Author", value=f"{msgauthor.mention} (`{msgauthor}`) (`{msgauthor.id}`)", inline=True)
     if author is not None:
         embed.add_field(name="Author", value=f"{author.mention} (`{author}`) (`{author.id}`)", inline=True)    
-
+    if content is not None:
+        embed.add_field(name="Content", value=content)
     embed.add_field(name="Reason", value=reason)
     
     try:

@@ -2,6 +2,9 @@ import discord
 import sys
 from discord.ext import commands
 from discord import app_commands, TextChannel
+from utils.channels import get_log_channel, get_honeypot_channel
+from utils.enums import ActionType, LogChannelType
+from utils.helpers import post_action_log
 
 python_version = sys.version.split()[0]
 
@@ -25,6 +28,7 @@ class Extras(commands.Cog):
         try:
             await channel.send(message)
             await interaction.response.send_message(f"Message sent to channel {channel.mention}!", ephemeral=True) # ideal to respond to the interaction or else we might have issues
+            await post_action_log(msgauthor=interaction.user, action=ActionType.Speak, content=f"{message}", channel=await get_log_channel(guild=interaction.guild, log_channel_type=LogChannelType.MessageLogs), color=discord.Color.red())
             return
         except discord.Forbidden:
             await interaction.response.send_message(f"I do not have permission to send messages in this channel.", ephemeral=True)

@@ -14,6 +14,7 @@ class ActionType(Enum):
     ApplyRestrictionToUser = auto()
     RemoveRestrictionFromUser = auto()
     MessagePurge = auto()
+    Speak = auto()
 
 class ServerAction(Enum):
     Join = auto()

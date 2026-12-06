@@ -28,7 +28,7 @@ class Logs(commands.Cog):
                     action = ActionType.Ban
                 case _:
                     raise ValueError(f"Unknown audit log entry type {entry}")
-            await post_action_log(action=action, channel=await get_log_channel(guild=entry.guild, log_channel_type=LogChannelType.ModLogs), color=discord.Color.red(), target=target, author=entry.user, reason=entry.reason)
+            await post_action_log(action=action, channel=await get_log_channel(guild=entry.guild, log_channel_type=LogChannelType.ModLogs), color=discord.Color.red(), target=target, author=entry.user, text=entry.text, reason=entry.reason)
 
     if DEBUG_SOCKET_LOGS_ENABLED:
         @commands.Cog.listener()
