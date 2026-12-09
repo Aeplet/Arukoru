@@ -127,29 +127,6 @@ class Mod(commands.Cog):
         # discord invite check
         await self.check_discord_invites_message(message=new_message)
 
-    # this should be moved into an invite cog?
-    @app_commands.default_permissions(moderate_members=True)
-    @app_commands.guild_only()
-    @app_commands.describe(guild_id="The ID of the guild/server to whitelist invites for")
-    @app_commands.command(name="whitelist-guild-invite", description="Whitelist invites for a guild/server")
-    async def whitelist_guild_invite_command(self, interaction: discord.Interaction, guild_id: str):
-        guild_id = int(guild_id)
-        if await is_guild_invite_whitelisted(guild_id=guild_id, whitelisted_in_guild_id=interaction.guild.id):
-            raise ValueError("This guild invite is already whitelisted.")
-        await database.execute(query="INSERT INTO whitelisted_guilds (guild_id, adder_id, guild_whitelisted_in) VALUES (?, ?, ?)", parameters=(guild_id, interaction.user.id, interaction.guild.id))
-        await interaction.response.send_message(f"Successfully whitelisted guild {guild_id} for invites!")
-
-    @app_commands.default_permissions(moderate_members=True)
-    @app_commands.guild_only()
-    @app_commands.describe(guild_id="The ID of the guild/server to unwhitelist invites for")
-    @app_commands.command(name="unwhitelist-guild-invite", description="Unwhitelist invites for a guild/server")
-    async def unwhitelist_guild_invite_command(self, interaction: discord.Interaction, guild_id: str):
-        guild_id = int(guild_id)
-        if not await is_guild_invite_whitelisted(guild_id=guild_id, whitelisted_in_guild_id=interaction.guild.id):
-            raise ValueError("This guild invite is not whitelisted.")
-        await database.execute(query="DELETE FROM whitelisted_guilds WHERE guild_id = ? AND guild_whitelisted_in = ?", parameters=(guild_id, interaction.guild.id))
-        await interaction.response.send_message(f"Successfully unwhitelisted guild {guild_id} for invites!")
-
     @app_commands.default_permissions(manage_messages=True)
     @app_commands.checks.bot_has_permissions(manage_messages=True)
     @app_commands.guild_only()
