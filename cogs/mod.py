@@ -4,7 +4,7 @@ from discord.utils import format_dt
 from discord.ext import commands
 
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from utils.helpers import check_staff_target, is_staff, check_top_role_target, post_action_log, DurationTransformer, handle_honeypot_action, get_user_warning_count, get_guild_id_from_warn_id, get_all_user_warnings, is_guild_invite_whitelisted, handle_warn_automated_action, get_latest_user_warning, does_warn_exist, safe_message_delete, generate_appeal_embed, send_dm_message
 from utils.enums import ActionType, LogChannelType
@@ -191,7 +191,7 @@ class Mod(commands.Cog):
             if is_staff(member=interaction.user):
                 value += f"Issuer: <@{issuer_id}>"
 
-            embed.add_field(name=f"{count}: <t:{int(datetime.strptime(timestamp, '%Y-%m-%d %H:%M:%S').timestamp())}>", value=value)
+            embed.add_field(name=f"{count}: <t:{int(datetime.strptime(timestamp, '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc).timestamp())}>", value=value)
         await interaction.response.send_message(embeds=[embed], ephemeral=ephemeral)
 
     # this should be moved into an invite cog?
@@ -216,7 +216,48 @@ class Mod(commands.Cog):
             raise ValueError("This guild invite is not whitelisted.")
         await database.execute(query="DELETE FROM whitelisted_guilds WHERE guild_id = ? AND guild_whitelisted_in = ?", parameters=(guild_id, interaction.guild.id))
         await interaction.response.send_message(f"Successfully unwhitelisted guild {guild_id} for invites!")
-
+        
+    @app_commands.default_permissions(moderate_members=True)
+    @app_commands.guild_only()
+    @app_commands.command(
+        name="whitelisted-guild-invites",
+        description="View whitelisted guild/server invites",
+    )
+    async def get_whitelisted_guild_invites(
+        self, interaction: discord.Interaction
+    ):
+        rows = await database.fetch_all(
+            query=(
+                "SELECT guild_id, adder_id, timestamp FROM whitelisted_guilds "
+                "WHERE guild_whitelisted_in = ?"
+            ),
+            parameters=(interaction.guild.id,),
+        )
+        if not rows:
+            await interaction.response.send_message(
+                "No whitelisted guild invites could be found!",
+                ephemeral=True,
+            )
+            return
+        embed = discord.Embed(
+            title=f"Whitelisted guild invites for {interaction.guild.name}",
+            color=discord.Color.blurple(),
+        )
+        lines = []
+        for count, (guild_id, adder_id, timestamp) in enumerate(rows, start=1):
+            guild = self.bot.get_guild(guild_id)
+            guild_label = (
+                f"**{guild.name}** (`{guild_id}`)" if guild else f"`{guild_id}`"
+            )
+            timestamp = int(
+                datetime.strptime(timestamp, "%Y-%m-%d %H:%M:%S").timestamp()
+            )
+            lines.append(
+                f"{count}. {guild_label}, added by <@{adder_id}> on <t:{timestamp}:d>"
+            )
+        embed.description = "\n".join(lines)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
+        
     @app_commands.default_permissions(manage_messages=True)
     @app_commands.checks.bot_has_permissions(manage_messages=True)
     @app_commands.guild_only()
