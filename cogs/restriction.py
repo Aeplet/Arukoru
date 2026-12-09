@@ -15,7 +15,6 @@ import utils.database as database
 class Restriction(commands.GroupCog):
     def __init__(self, bot):
         self.bot = bot
-        self.restriction_cache = {}
     
     async def get_usable_role(self, guild, name):
         # This should allow us to save lines by keeping this stuff here?
