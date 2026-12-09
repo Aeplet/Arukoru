@@ -52,7 +52,8 @@ cogs_list = [
     "cogs.dev",
     "cogs.logs",
     "cogs.configuration",
-    "cogs.restriction"
+    "cogs.restriction",
+    "cogs.warn"
 ]
 
 async def load_extensions():
