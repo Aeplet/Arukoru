@@ -15,6 +15,7 @@ import utils.database as database
 class Restriction(commands.GroupCog):
     def __init__(self, bot):
         self.bot = bot
+        self.restriction_cache = {}
     
     async def get_usable_role(self, guild, name):
         # This should allow us to save lines by keeping this stuff here?
@@ -53,8 +54,11 @@ class Restriction(commands.GroupCog):
     # todo: don't grab it from the db every time. use discord.ext.tasks.
     async def restriction_name_autocomplete(self, interaction, current):
         guild_id = interaction.guild.id
-        names = await get_all_restriction_names_for_guild(guild_id=guild_id)
-        return [app_commands.Choice(name=name, value=name) for name in names if current.casefold() in name.casefold()]
+        if guild_id not in self.restriction_cache:
+            names = await get_all_restriction_names_for_guild(guild_id=guild_id)
+            self.restriction_cache[guild_id] = names
+        restrictions = self.restriction_cache[guild_id]
+        return [app_commands.Choice(name=name, value=name) for name in restrictions if current.casefold() in name.casefold()]
     @app_commands.describe(name="Name of the restriction", role="The role to apply when the restriction is applied")
     @app_commands.command(name="create", description="Create a restriction in this server.")
     async def create_restriction_command(self, interaction: discord.Interaction, name: str, role: discord.Role):
