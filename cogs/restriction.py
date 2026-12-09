@@ -15,7 +15,26 @@ import utils.database as database
 class Restriction(commands.GroupCog):
     def __init__(self, bot):
         self.bot = bot
+    
+    async def get_usable_role(self, guild, name):
+        # This should allow us to save lines by keeping this stuff here?
+        if not guild.me.guild_permissions.manage_roles:
+            raise ValueError("I do not have the Manage Roles permission in this server. This can be fixed by assigning me a role with the permission.")
 
+        if not await check_guild_restriction_exists_by_name(guild_id=guild.id, name=name):
+            raise ValueError(f"There is no restriction named {name} in {guild.name}.")
+
+        role_object = await get_role_for_restriction_type_by_name(guild=guild, name=name)
+        if role_object is None:
+            raise ValueError(f"The role for the restriction {name} was deleted. Consider deleting this restriction.")
+        if role_object >= guild.me.top_role:
+            raise ValueError(f"I cannot use {role_object.mention} for restrictions as it is higher or equal to me in the role hierachy. Please fix this, and then try again.")
+        if role_object.managed:
+            raise ValueError(f"I cannot assign {role_object.mention} as it is a role managed by a bot. Please assign a different role to this restriction.")
+
+        restriction_type_id = await get_guild_restriction_type_id_by_name(guild_id=guild.id, name=name)
+    
+        return role_object, restriction_type_id
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member):
         user_restrictions = await get_all_user_restrictions_for_guild(user_id=member.id, guild_id=member.guild.id)
@@ -32,10 +51,13 @@ class Restriction(commands.GroupCog):
                     # todo: same thing, post a server log
 
     # todo: don't grab it from the db every time. use discord.ext.tasks.
-    async def restriction_name_autocomplete(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
-        restrictions = await get_all_restriction_names_for_guild(guild_id=interaction.guild.id)
-        return [app_commands.Choice(name=name, value=name) for name in restrictions if current.casefold() in name.casefold()] # we need to return app_commands.Choice list
-
+    async def restriction_name_autocomplete(self, interaction, current):
+        guild_id = interaction.guild.id
+        if guild_id not in self.restriction_cache:
+            names = await get_all_restriction_names_for_guild(guild_id=guild_id)
+            self.restriction_cache[guild_id] = names
+        restrictions = self.restriction_cache[guild_id]
+        return [app_commands.Choice(name=name, value=name) for name in restrictions if current.casefold() in name.casefold()]
     @app_commands.describe(name="Name of the restriction", role="The role to apply when the restriction is applied")
     @app_commands.command(name="create", description="Create a restriction in this server.")
     async def create_restriction_command(self, interaction: discord.Interaction, name: str, role: discord.Role):
@@ -71,7 +93,6 @@ class Restriction(commands.GroupCog):
             raise ValueError(f"There is no restriction named {name} in {guild.name}.")
 
         await database.execute("DELETE FROM guild_restrictions WHERE guild_id = ? AND restriction_name = ?", parameters=(guild.id, name,))
-
         if not await check_guild_restriction_exists_by_name(guild_id=guild.id, name=name):
             await interaction.followup.send(f"Successfully deleted restriction with name {name} in server {guild.name}!", ephemeral=True)
             # BIG TODO: USE A SEPARATE LOG TYPE THAT IS MORE DETAILED. AND DON'T USE REASON. REASON IS ONLY A TEMPORARY SOLUTION.
@@ -90,27 +111,12 @@ class Restriction(commands.GroupCog):
         await interaction.response.defer(ephemeral=True)
         guild = interaction.guild
         author = interaction.user
-        if not guild.me.guild_permissions.manage_roles:
-            await interaction.followup.send("I do not have the Manage Roles permission in this server. This can be fixed by assigning me a role with the permission.", ephemeral=True)
-            return
+        role_object, restriction_type_id = await self.get_usable_role(guild, name)
 
-        if not await check_guild_restriction_exists_by_name(guild_id=guild.id, name=name):
-            raise ValueError(f"There is no restriction named {name} in {guild.name}.")
-
-        role_object = await get_role_for_restriction_type_by_name(guild=guild, name=name)
-        if role_object is None:
-            raise ValueError(f"The role for the restriction {name} was deleted. Consider deleting this restriction.")
-        if role_object >= guild.me.top_role:
-            raise ValueError(f"I cannot assign {role_object.mention} to {user.mention}, as it is higher or equal to me in the role hierachy. Please fix this, and then try again.")
-        if role_object.managed:
-            raise ValueError(f"I cannot assign {role_object.mention} to {user.mention}, as it is a role managed by a bot. Please assign a different role to this restriction.")
-        
-        restriction_type_id = await get_guild_restriction_type_id_by_name(guild_id=guild.id, name=name)
         if await user_has_restriction(user_id=user.id, guild_id=guild.id, restriction_type_id=restriction_type_id):
             raise ValueError(f"{user.mention} already has a {name} restriction in {guild.name}!")
         
         await database.execute("INSERT INTO user_restrictions (issuer_id, user_id, restriction_type, guild_id, reason) VALUES (?, ?, ?, ?, ?)", parameters=(author.id, user.id, restriction_type_id, guild.id, reason))
-
         if not await user_has_restriction(user_id=user.id, guild_id=guild.id, restriction_type_id=restriction_type_id):
             await interaction.followup.send(f"Failed to apply restriction {name} to {user.mention}.", ephemeral=True)
             return
@@ -138,27 +144,12 @@ class Restriction(commands.GroupCog):
         await interaction.response.defer(ephemeral=True)
         guild = interaction.guild
         author = interaction.user
-        if not guild.me.guild_permissions.manage_roles:
-            await interaction.followup.send("I do not have the Manage Roles permission in this server. This can be fixed by assigning me a role with the permission.", ephemeral=True)
-            return
-    
-        if not await check_guild_restriction_exists_by_name(guild_id=guild.id, name=name):
-            raise ValueError(f"There is no restriction named {name} in {guild.name}.")
+        role_object, restriction_type_id = await self.get_usable_role(guild, name)
 
-        role_object = await get_role_for_restriction_type_by_name(guild=guild, name=name)
-        if role_object is None:
-            raise ValueError(f"The role for the restriction {name} was deleted. Consider deleting this restriction.")
-        if role_object >= guild.me.top_role:
-            raise ValueError(f"I cannot remove {role_object.mention} from {user.mention}, as it is higher or equal to me in the role hierachy. Please fix this, and then try again.")
-        if role_object.managed:
-            raise ValueError(f"I cannot remove {role_object.mention} from {user.mention}, as it is a role managed by a bot. Please assign a different role to this restriction.")
-            
-        restriction_type_id = await get_guild_restriction_type_id_by_name(guild_id=guild.id, name=name)
         if not await user_has_restriction(user_id=user.id, guild_id=guild.id, restriction_type_id=restriction_type_id):
             raise ValueError(f"{user.mention} does not have a {name} restriction in {guild.name}!")
-        
+       
         await database.execute("DELETE FROM user_restrictions WHERE user_id = ? AND restriction_type = ? AND guild_id = ?", parameters=(user.id, restriction_type_id, guild.id,))
-    
         if await user_has_restriction(user_id=user.id, guild_id=guild.id, restriction_type_id=restriction_type_id):
             await interaction.followup.send(f"Failed to remove restriction {name} from {user.mention}.", ephemeral=True)
             return
