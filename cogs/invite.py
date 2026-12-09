@@ -37,45 +37,5 @@ class Invite(commands.Cog):
         await database.execute(query="DELETE FROM whitelisted_guilds WHERE guild_id = ? AND guild_whitelisted_in = ?", parameters=(guild_id, interaction.guild.id))
         await interaction.response.send_message(f"Successfully unwhitelisted guild {guild_id} for invites!")
 
-    @app_commands.default_permissions(moderate_members=True)
-    @app_commands.guild_only()
-    @app_commands.command(
-        name="whitelisted-guild-invites",
-        description="View whitelisted guild/server invites",
-    )
-    async def get_whitelisted_guild_invites(
-        self, interaction: discord.Interaction
-    ):
-        rows = await database.fetch_all(
-            query=(
-                "SELECT guild_id, adder_id, timestamp FROM whitelisted_guilds "
-                "WHERE guild_whitelisted_in = ?"
-            ),
-            parameters=(interaction.guild.id,),
-        )
-        if not rows:
-            await interaction.response.send_message(
-                "No whitelisted guild invites could be found!",
-                ephemeral=True,
-            )
-            return
-        embed = discord.Embed(
-            title=f"Whitelisted guild invites for {interaction.guild.name}",
-            color=discord.Color.blurple(),
-        )
-        lines = []
-        for count, (guild_id, adder_id, timestamp) in enumerate(rows, start=1):
-            guild = self.bot.get_guild(guild_id)
-            guild_label = (
-                f"**{guild.name}** (`{guild_id}`)" if guild else f"`{guild_id}`"
-            )
-            timestamp = int(
-                datetime.strptime(timestamp, "%Y-%m-%d %H:%M:%S").timestamp()
-            )
-            lines.append(
-                f"{count}. {guild_label}, added by <@{adder_id}> on <t:{timestamp}:d>"
-            )
-        embed.description = "\n".join(lines)
-        await interaction.response.send_message(embed=embed, ephemeral=True)
 async def setup(bot: commands.Bot):
     await bot.add_cog(Invite(bot))
