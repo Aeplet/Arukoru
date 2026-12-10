@@ -4,7 +4,7 @@ from discord.utils import format_dt
 from discord.ext import commands
 
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from utils.helpers import check_staff_target, is_staff, check_top_role_target, post_action_log, DurationTransformer, handle_honeypot_action, get_user_warning_count, get_guild_id_from_warn_id, get_all_user_warnings, is_guild_invite_whitelisted, handle_warn_automated_action, get_latest_user_warning, does_warn_exist, safe_message_delete, generate_appeal_embed, send_dm_message
 from utils.enums import ActionType, LogChannelType
@@ -191,7 +191,7 @@ class Mod(commands.Cog):
             if is_staff(member=interaction.user):
                 value += f"Issuer: <@{issuer_id}>"
 
-            embed.add_field(name=f"{count}: <t:{int(datetime.strptime(timestamp, '%Y-%m-%d %H:%M:%S').timestamp())}>", value=value)
+            embed.add_field(name=f"{count}: <t:{int(datetime.strptime(timestamp, '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc).timestamp())}>", value=value)
         await interaction.response.send_message(embeds=[embed], ephemeral=ephemeral)
 
     # this should be moved into an invite cog?
