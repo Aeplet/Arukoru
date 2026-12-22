@@ -6,7 +6,7 @@ from discord.ext import commands
 import re
 from datetime import datetime, timedelta
 
-from utils.helpers import check_staff_target, is_staff, check_top_role_target, post_action_log, DurationTransformer, handle_honeypot_action, get_user_warning_count, get_guild_id_from_warn_id, get_all_user_warnings, is_guild_invite_whitelisted, handle_warn_automated_action, get_latest_user_warning, does_warn_exist, safe_message_delete, generate_appeal_embed, send_dm_message
+from utils.helpers import helper_respond_to_interaction, check_staff_target, is_staff, check_top_role_target, post_action_log, DurationTransformer, handle_honeypot_action, get_user_warning_count, get_guild_id_from_warn_id, get_all_user_warnings, is_guild_invite_whitelisted, handle_warn_automated_action, get_latest_user_warning, does_warn_exist, safe_message_delete, generate_appeal_embed, send_dm_message
 from utils.enums import ActionType, LogChannelType
 from utils.channels import get_log_channel, get_honeypot_channel
 import utils.database as database
@@ -54,9 +54,10 @@ class Mod(commands.Cog):
                 return
 
     # ban command execution, now it's own function to be shared between context menu and slash
-    async def execute_ban_command(self, interaction: discord.Interaction, user: discord.User, 
-            reason: str = None,  remove_messages: app_commands.Range[int, 0, 7] = 0, 
-            silent: bool = False, ephemeral_response: bool = False):
+    async def execute_ban_command(self, interaction: discord.Interaction, user: discord.User, reason: str = None,  remove_messages: app_commands.Range[int, 0, 7] = 0, 
+        silent: bool = False, ephemeral_response: bool = False):
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send(f"Attempting to ban {user.mention}", ephemeral=True) # Must send a first ephemeral followup so the rest can be configured (only the followups after are configurable)
         if await check_top_role_target(interaction=interaction, author=interaction.user, target=user) or await check_staff_target(interaction, user):
             return
         if isinstance(user, discord.Member) and not silent:
@@ -70,17 +71,19 @@ class Mod(commands.Cog):
         try:
             await interaction.guild.ban(user, reason=reason, delete_message_days=remove_messages)
         except discord.errors.Forbidden as forbidden_to_ban_exception:
-            await interaction.response.send_message(f"Failed to ban member: {forbidden_to_ban_exception}", ephemeral=True)
+            await helper_respond_to_interaction(interaction=interaction, ephemeral=True, message=f"Failed to ban member: {forbidden_to_ban_exception}")
             return
-        await interaction.response.send_message(f"{user} ({user.id}) is now banned.", ephemeral=ephemeral_response)
+        await helper_respond_to_interaction(interaction=interaction, message=f"{user} ({user.id}) is now banned.", ephemeral=ephemeral_response)
         await post_action_log(author=interaction.user, target=user, action=ActionType.Ban, channel=await get_log_channel(guild=interaction.guild, log_channel_type=LogChannelType.ModLogs), reason=reason, color=discord.Color.red())
 
     async def execute_kick_command(self, interaction: discord.Interaction, user: discord.Member, reason: str = None, silent: bool = False, ephemeral_response: bool = False):
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send(f"Attempting to kick {user.mention}", ephemeral=True) # Must send a first ephemeral followup so the rest can be configured (only the followups after are configurable)
         if await check_top_role_target(interaction=interaction, author=interaction.user, target=user) or await check_staff_target(interaction, user):
             return
                 
         if not isinstance(user, discord.Member):
-            await interaction.response.send_message(f"{user.mention} ({user.id}) is not in the server!", ephemeral=True)
+            await helper_respond_to_interaction(message=f"{user.mention} ({user.id}) is not in the server!", ephemeral=True, interaction=interaction)
             return
                 
         if not silent:
@@ -93,10 +96,10 @@ class Mod(commands.Cog):
         try:
             await interaction.guild.kick(user, reason=reason)
         except discord.Forbidden as forbidden_to_kick_exception:
-            await interaction.response.send_message(f"Failed to kick member: {forbidden_to_kick_exception}", ephemeral=True)
+            await helper_respond_to_interaction(message=f"Failed to kick member: {forbidden_to_kick_exception}", ephemeral=True, interaction=interaction)
             return
                 
-        await interaction.response.send_message(f"{user} is now gone.", ephemeral=ephemeral_response)
+        await helper_respond_to_interaction(message=f"{user} is now gone.", ephemeral=ephemeral_response, interaction=interaction)
         await post_action_log(author=interaction.user, target=user, action=ActionType.Kick, channel=await get_log_channel(guild=interaction.guild, log_channel_type=LogChannelType.ModLogs), reason=reason, color=discord.Color.red())
 
     @commands.Cog.listener()
@@ -407,20 +410,22 @@ class Mod(commands.Cog):
     @app_commands.describe(user="The user to unban", reason="Reason to unban the user")
     @app_commands.command(name="unban", description="Unban a user")
     async def unban_user_command(self, interaction: discord.Interaction, user: discord.User, reason: str = None):
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send(f"Attempting to unban {user.mention}", ephemeral=True)
         try:
             await interaction.guild.fetch_ban(user)
         except (discord.NotFound):
-            return await interaction.response.send_message(f"{user} ({user.id}) is not banned!", ephemeral=True)
+            return await helper_respond_to_interaction(message=f"{user} ({user.id}) is not banned!", ephemeral=True, interaction=interaction)
         except (discord.Forbidden):
-            return await interaction.response.send_message(f"I don't have permission to do this.")
+            return await helper_respond_to_interaction(f"I don't have permission to do this.", ephemeral=True, interaction=interaction)
         
         try:
             await interaction.guild.unban(user, reason=reason)
         except discord.errors.Forbidden as forbidden_to_unban_exception:
-            await interaction.response.send_message(f"Failed to unban member: {forbidden_to_unban_exception}", ephemeral=True)
+            await helper_respond_to_interaction(message=f"Failed to unban member: {forbidden_to_unban_exception}", ephemeral=True, interaction=interaction)
             return
 
-        await interaction.response.send_message(f"{user} ({user.id}) is now unbanned.")
+        await helper_respond_to_interaction(message=f"{user} ({user.id}) is now unbanned.", interaction=interaction)
         await post_action_log(author=interaction.user, target=user, action=ActionType.Unban, channel=await get_log_channel(guild=interaction.guild, log_channel_type=LogChannelType.ModLogs), reason=reason, color=discord.Color(0xFFFFFF))
 
     @app_commands.default_permissions(moderate_members=True)
@@ -429,8 +434,10 @@ class Mod(commands.Cog):
     @app_commands.describe(member="The member to timeout", length="Amount of time to time them out for (format: #d#h#m#s)", reason="The reason for the timeout")
     @app_commands.command(name="timeout", description="Time out (mute) a member")
     async def timeout_command(self, interaction: discord.Interaction, member: discord.Member, length: app_commands.Transform[int, DurationTransformer], reason: str = None):
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send(f"Attempting to timeout {member.mention}", ephemeral=True)
         if length >= 2419200:
-            await interaction.response.send_message("Timeouts cannot be longer than 28 days!", ephemeral=True)
+            await helper_respond_to_interaction(message="Timeouts cannot be longer than 28 days!", ephemeral=True, interaction=interaction)
             return
         if await check_top_role_target(interaction=interaction, author=interaction.user, target=member) or await check_staff_target(interaction, member):
             return
@@ -441,7 +448,7 @@ class Mod(commands.Cog):
         try:
             await member.timeout(timeout_expiration, reason=reason)
         except discord.Forbidden as forbidden_to_timeout_exception:
-            await interaction.response.send_message(f"Failed to timeout member: {forbidden_to_timeout_exception}", ephemeral=True) 
+            await helper_respond_to_interaction(message=f"Failed to timeout member: {forbidden_to_timeout_exception}", ephemeral=True, interaction=interaction) 
             return
 
         information_embed = discord.Embed(
@@ -451,7 +458,7 @@ class Mod(commands.Cog):
         )
         appeals_embed = await generate_appeal_embed(guild_id=interaction.guild.id)
         await send_dm_message(member=member, guild=interaction.guild, embeds=[information_embed, appeals_embed])
-        await interaction.response.send_message(f"{member} ({member.id}) has been timed out until {timeout_expiration_str}.")
+        await helper_respond_to_interaction(message=f"{member} ({member.id}) has been timed out until {timeout_expiration_str}.", interaction=interaction)
         await post_action_log(target=member, action=ActionType.Timeout, channel=await get_log_channel(guild=interaction.guild, log_channel_type=LogChannelType.ModLogs), reason=f"{reason}\nUntil:{timeout_expiration_str}", color=discord.Color.red(), author=interaction.user)
     
     @app_commands.default_permissions(moderate_members=True)
@@ -460,14 +467,16 @@ class Mod(commands.Cog):
     @app_commands.describe(member="The member to untimeout", reason="The reason for the timeout removal")
     @app_commands.command(name="untimeout", description="Un time out (mute) a member")
     async def untimeout_command(self, interaction: discord.Interaction, member: discord.Member, reason: str = None):
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send(f"Attempting to untimeout {member.mention}", ephemeral=True)
         if await check_top_role_target(interaction=interaction, author=interaction.user, target=member):
             return
         try:
             await member.timeout(None) # removes the timeout
         except discord.Forbidden as forbidden_to_untimeout_exception:
-            await interaction.response.send_message(f"Failed to untimeout member: {forbidden_to_untimeout_exception}", ephemeral=True) 
+            await helper_respond_to_interaction(message=f"Failed to untimeout member: {forbidden_to_untimeout_exception}", ephemeral=True, interaction=interaction) 
             return
-        await interaction.response.send_message(f"{member} ({member.id}) is no longer timed out.")
+        await helper_respond_to_interaction(message=f"{member} ({member.id}) is no longer timed out.", interaction=interaction)
         await post_action_log(target=member, action=ActionType.TimeoutRemoval, channel=await get_log_channel(guild=interaction.guild, log_channel_type=LogChannelType.ModLogs), reason=f"{reason}", color=discord.Color(0xFFFFFF), author=interaction.user)
 
 async def setup(bot):
