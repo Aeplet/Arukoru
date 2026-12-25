@@ -20,9 +20,9 @@ class Extras(commands.Cog):
     
     @app_commands.default_permissions(moderate_members=True)
     @app_commands.guild_only()
-    @app_commands.describe(channel="The channel to send the message in, if not the current channel", message="The message to send")
+    @app_commands.describe(channel="The channel to send the message in, if not the current channge", message="The message to send")
     @app_commands.command(name="speak", description="Send a message as the bot")
-    async def speak_command(self, interaction: discord.Interaction, message: app_commands.Range[str,1, 2000], channel: discord.TextChannel = None):
+    async def speak_command(self, interaction: discord.Interaction, message: str, channel: discord.TextChannel = None):
         if channel == None:
             channel = interaction.channel
         try:
