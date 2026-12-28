@@ -1,5 +1,6 @@
 import discord
 import sys
+import random
 from discord.ext import commands
 from discord import app_commands, TextChannel
 from utils.channels import get_log_channel, get_honeypot_channel
@@ -11,7 +12,18 @@ python_version = sys.version.split()[0]
 class Extras(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-
+        self.feelings = [
+            "I'm fine",
+            "I don't want to talk to you...",
+            "bored",
+            "Tired",
+            "I want a break",
+            "wondering when I get paid",
+            "hoping I don't crash",
+            "idk",
+            "wondering why you are running this command",
+            "AWFUL"
+        ]
     @app_commands.guild_only()
     @app_commands.command(name="member-count", description="Get the member count for the server")
     async def member_count_command(self, interaction: discord.Interaction):
@@ -32,6 +44,12 @@ class Extras(commands.Cog):
             return
         except discord.Forbidden:
             await interaction.response.send_message(f"I do not have permission to send messages in this channel.", ephemeral=True)
+
+    @app_commands.guild_only()
+    @app_commands.command(name="hru", description="Ask how Arukoru is!")
+    async def hru_command(self, interaction: discord.Interaction):
+        feeling = random.choice(self.feelings)
+        await interaction.response.send_message(feeling)
 
 async def setup(bot):
     await bot.add_cog(Extras(bot))
