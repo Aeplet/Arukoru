@@ -130,7 +130,9 @@ def is_staff(member: discord.Member):
     return False
 
 # this should *only* be used when we use  something like check_staff_target or check_top_role_target (responding in a different function)
-async def helper_respond_to_interaction(interaction: discord.Interaction, message: str, ephemeral: bool = False):
+# (or for commands that can take more than 3 seconds to execute)
+# message is now first so it's easiest to put as pos arg if ever needed
+async def helper_respond_to_interaction(message: str, interaction: discord.Interaction, ephemeral: bool = False):
     if interaction.response.is_done():
         await interaction.followup.send(message, ephemeral=ephemeral)
     else:
