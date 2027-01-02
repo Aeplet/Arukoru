@@ -74,6 +74,14 @@ async def init_database():
                 restriction_role_id INTEGER NOT NULL,
                 timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
             )""")
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS timed_bans (
+                timed_ban_entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                unban_unix_timestamp INTEGER NOT NULL
+            )
+            """)
         await db.commit()
         print("Successfully initialized database!")
 

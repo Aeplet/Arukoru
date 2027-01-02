@@ -23,6 +23,12 @@ class UserRestriction():
     restriction_type: int # value of GuildRestriction
     guild_id: int
 
+@dataclass
+class TimedBan():
+    timed_ban_entry_id: int
+    guild_id: int
+    user_id: int
+    unban_unix_timestamp: int
 
 class AppNotBotDeveloper(app_commands.CheckFailure):
     message: str
@@ -182,7 +188,7 @@ async def handle_honeypot_action(user: discord.User, guild: discord.Guild, reaso
     except discord.Forbidden:
         pass
 
-async def post_action_log(action: ActionType, channel: discord.TextChannel = None, author: discord.User = None, reason: str = None, message_content: str = None, message_author: discord.User = None, target: discord.User = None, color: discord.Color = None):
+async def post_action_log(action: ActionType, channel: discord.TextChannel = None, author: discord.User = None, reason: str = None, message_content: str = None, message_author: discord.User = None, target: discord.User = None, color: discord.Color = None, note: str = None):
     if channel == None:
         return
     embed = discord.Embed(
@@ -199,6 +205,8 @@ async def post_action_log(action: ActionType, channel: discord.TextChannel = Non
         embed.add_field(name="Author", value=f"{author.mention} (`{author}`) (`{author.id}`)", inline=True)    
     if message_content is not None:
         embed.add_field(name="Message Content", value=message_content)
+    if note is not None:
+        embed.add_field(name="Note", value=note)
     embed.add_field(name="Reason", value=reason)
     
     try:
@@ -278,6 +286,21 @@ async def post_server_join_log(serverJoinLog: ServerJoinLog, guild: discord.Guil
     embed.add_field(name="Note", value=note)
     if guild.icon:
         embed.set_thumbnail(url=guild.icon.url)
+
+    try:
+        await channel.send(embeds=[embed])
+    except discord.Forbidden:
+        pass # we should probably do something more... idk how to tell them
+
+async def post_timed_unban_log(user_id: int, channel: discord.TextChannel | discord.VoiceChannel = None, color: discord.Color = None):
+    if channel == None:
+        return
+    embed = discord.Embed(
+        title=f"Timed Ban Expired",
+        color=color
+    )
+
+    embed.add_field(name="User ID", value=user_id, inline=True)
 
     try:
         await channel.send(embeds=[embed])
@@ -462,3 +485,14 @@ async def generate_appeal_embed(guild_id: int) -> discord.Embed:
             color=discord.Color.dark_red()
         )
     return None
+
+# todo: Maybe don't fetch all at once? Might be bad when the bot gets big, which it probably won't but yknow
+async def fetch_all_pending_timed_bans():
+    pending_bans = await database.fetch_all(query="SELECT * FROM timed_bans")
+    return [TimedBan(timed_ban_entry_id=pending_ban[0], guild_id=pending_ban[1], user_id=pending_ban[2], unban_unix_timestamp=pending_ban[3]) for pending_ban in pending_bans]
+
+async def delete_timed_ban_entry(timed_ban_entry_id: int):
+    await database.execute("DELETE FROM timed_bans WHERE timed_ban_entry_id = ?", parameters=(timed_ban_entry_id,))
+
+async def delete_timed_ban_for_user_id(user_id: int, guild_id: int):
+    await database.execute("DELETE FROM timed_bans WHERE user_id = ? AND guild_id = ?", parameters=(user_id, guild_id,))
