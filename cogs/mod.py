@@ -2,11 +2,15 @@ import discord
 from discord import app_commands
 from discord.utils import format_dt
 from discord.ext import commands
+from discord.ext import tasks
 
 import re
+import math
+import time
 from datetime import datetime, timedelta
 
-from utils.helpers import helper_respond_to_interaction, check_staff_target, is_staff, check_top_role_target, post_action_log, DurationTransformer, handle_honeypot_action, get_user_warning_count, get_guild_id_from_warn_id, get_all_user_warnings, is_guild_invite_whitelisted, handle_warn_automated_action, get_latest_user_warning, does_warn_exist, safe_message_delete, generate_appeal_embed, send_dm_message
+from constants import CHECK_TEMPORARY_BANS_INTERVAL_SECONDS, DELETE_TIMED_BAN_AUTOMATICALLY_ENTRY_INTERVAL_SECONDS
+from utils.helpers import helper_respond_to_interaction, check_staff_target, is_staff, check_top_role_target, post_action_log, post_timed_unban_log, DurationTransformer, fetch_all_pending_timed_bans, delete_timed_ban_entry, delete_timed_ban_for_user_id, handle_honeypot_action, get_user_warning_count, get_guild_id_from_warn_id, get_all_user_warnings, is_guild_invite_whitelisted, handle_warn_automated_action, get_latest_user_warning, does_warn_exist, safe_message_delete, generate_appeal_embed, send_dm_message
 from utils.enums import ActionType, LogChannelType
 from utils.channels import get_log_channel, get_honeypot_channel
 import utils.database as database
@@ -53,15 +57,55 @@ class Mod(commands.Cog):
                 await safe_message_delete(message=message)
                 return
 
+    @tasks.loop(seconds=CHECK_TEMPORARY_BANS_INTERVAL_SECONDS)
+    async def check_temporary_bans(self):
+        pending_bans = await fetch_all_pending_timed_bans()
+        if not pending_bans: # (there are no pending bans)
+            return
+        current_unix_timestamp = math.ceil(time.time())
+        for pending_ban in pending_bans:
+            if current_unix_timestamp > pending_ban.unban_unix_timestamp:
+                try:
+                    guild = self.bot.get_guild(pending_ban.guild_id)
+                    if guild is None:
+                        try:
+                            guild = await self.bot.fetch_guild(pending_ban.guild_id)
+                        except discord.HTTPException:
+                            raise Exception("Failed to fetch guild for pending ban lift information.") # should prob use something other than a generic exception...
+                    await guild.unban(discord.Object(id=pending_ban.user_id), reason="Timed ban expired.")
+                    await post_timed_unban_log(user_id=pending_ban.user_id, channel=await get_log_channel(guild=guild, log_channel_type=LogChannelType.ModLogs), color=discord.Color(0xFFFFFF))
+                    print(f"Pending ban for User ID {pending_ban.user_id} in Guild {pending_ban.guild_id} has expired, and was lifted.")
+                    await delete_timed_ban_entry(timed_ban_entry_id=pending_ban.timed_ban_entry_id)
+                except Exception as exception:
+                    print(f"Failed to unban User ID {pending_ban.user_id} in Guild {pending_ban.guild_id} after pending ban expired: {exception}")
+                    if current_unix_timestamp - pending_ban.unban_unix_timestamp >= DELETE_TIMED_BAN_AUTOMATICALLY_ENTRY_INTERVAL_SECONDS:
+                        print(f"Deleting timed ban entry early, because the entry has persisted despite the ban remaining for over {DELETE_TIMED_BAN_AUTOMATICALLY_ENTRY_INTERVAL_SECONDS} seconds.")
+                        await delete_timed_ban_entry(timed_ban_entry_id=pending_ban.timed_ban_entry_id)
+
+    async def cog_load(self):
+        self.check_temporary_bans.start()
+
+    async def cog_unload(self):
+        self.check_temporary_bans.cancel()
+
     # ban command execution, now it's own function to be shared between context menu and slash
     async def execute_ban_command(self, interaction: discord.Interaction, user: discord.User, reason: str = None,  remove_messages: app_commands.Range[int, 0, 7] = 0, 
-        silent: bool = False, ephemeral_response: bool = False):
+        silent: bool = False, ephemeral_response: bool = False, length = None):
         await interaction.response.defer()
         if await check_top_role_target(interaction=interaction, author=interaction.user, target=user) or await check_staff_target(interaction, user):
             return
+        try:
+            current_ban = await interaction.guild.fetch_ban(user)
+            if current_ban is not None:
+                return await helper_respond_to_interaction(f"{user} ({user.id}) is already banned from this server!", interaction=interaction)
+        except discord.NotFound:
+            pass # user is not banned, we can continue
+        except (discord.Forbidden, discord.HTTPException):
+            return await helper_respond_to_interaction("I appear to lack Ban Members in this server, or something else is going on. Please correct that, and if I do in fact have Ban Members, make a GitHub issue about this.", interaction=interaction)
+        unban_unix_timestamp = math.ceil(time.time()) + length if length is not None else None
         if isinstance(user, discord.Member) and not silent:
             information_embed = discord.Embed(
-                title=f"You were banned from {interaction.guild.name}.",
+                title=f"You were banned from {interaction.guild.name}{f" until <t:{unban_unix_timestamp}>" if length is not None else ""}.", # now adds the until for timed bans
                 description=f"Reason: {reason}",
                 color=discord.Color.red()
             )
@@ -72,8 +116,12 @@ class Mod(commands.Cog):
         except discord.errors.Forbidden as forbidden_to_ban_exception:
             await helper_respond_to_interaction(interaction=interaction, ephemeral=True, message=f"Failed to ban member: {forbidden_to_ban_exception}")
             return
-        await helper_respond_to_interaction(interaction=interaction, message=f"{user} ({user.id}) is now banned.", ephemeral=ephemeral_response)
-        await post_action_log(author=interaction.user, target=user, action=ActionType.Ban, channel=await get_log_channel(guild=interaction.guild, log_channel_type=LogChannelType.ModLogs), reason=reason, color=discord.Color.red())
+
+        if length is not None:
+            await database.execute("INSERT INTO timed_bans (guild_id, user_id, unban_unix_timestamp) VALUES (?, ?, ?)", parameters=(interaction.guild.id, user.id, unban_unix_timestamp,))
+        
+        await helper_respond_to_interaction(interaction=interaction, message=f"{user} ({user.id}) is now banned{f" until <t:{unban_unix_timestamp}>" if unban_unix_timestamp is not None else ""}.", ephemeral=ephemeral_response)
+        await post_action_log(author=interaction.user, target=user, action=ActionType.Ban, channel=await get_log_channel(guild=interaction.guild, log_channel_type=LogChannelType.ModLogs), reason=reason, color=discord.Color.red(), note=f"Timed ban: Expires <t:{unban_unix_timestamp}>")
 
     async def execute_kick_command(self, interaction: discord.Interaction, user: discord.Member, reason: str = None, silent: bool = False, ephemeral_response: bool = False):
         await interaction.response.defer()
@@ -127,6 +175,12 @@ class Mod(commands.Cog):
             return
         # discord invite check
         await self.check_discord_invites_message(message=new_message)
+
+    # Purely to delete timed ban entries if a ban is lifted early.
+    # (this does still run for any unban, though it basically does nothing if there is no timed ban entry to delete)
+    @commands.Cog.listener()
+    async def on_member_unban(self, guild: discord.Guild, user: discord.User):
+        await delete_timed_ban_for_user_id(user_id=user.id, guild_id=guild.id)
 
     # todo: warn cog
     @app_commands.default_permissions(moderate_members=True)
@@ -355,11 +409,11 @@ class Mod(commands.Cog):
     @app_commands.default_permissions(ban_members=True)
     @app_commands.checks.bot_has_permissions(ban_members=True)
     @app_commands.guild_only()
-    @app_commands.describe(user="The user to ban", reason="Reason for the ban", remove_messages="Number of days of messages to delete (up to 7 max)", silent="Opt out of notifying the user of the ban via DM")
+    @app_commands.describe(user="The user to ban", reason="Reason for the ban", remove_messages="Number of days of messages to delete (up to 7 max)", silent="Opt out of notifying the user of the ban via DM", length="Length of the ban. Leave empty for a permanent ban.")
     @app_commands.command(name="ban", description="Ban a user, and send them a direct message with a reason")
-    async def ban_user_slash_command(self, interaction: discord.Interaction, user: discord.User, reason: str = None, remove_messages: app_commands.Range[int, 0, 7] = 0, silent: bool = False):
+    async def ban_user_slash_command(self, interaction: discord.Interaction, user: discord.User, reason: str = None, remove_messages: app_commands.Range[int, 0, 7] = 0, silent: bool = False, length: app_commands.Transform[int, DurationTransformer] = None):
         # This is a mess maybe I should use '''''' but that gives slop looks
-        await self.execute_ban_command(interaction=interaction, user=user, reason=reason, remove_messages=remove_messages, silent=silent, ephemeral_response=False)
+        await self.execute_ban_command(interaction=interaction, user=user, reason=reason, remove_messages=remove_messages, silent=silent, ephemeral_response=False, length=length)
 
     @app_commands.checks.bot_has_permissions(ban_members=True)
     async def ban_user_context_menu_command_callback(self, interaction: discord.Interaction, user: discord.User):
@@ -423,6 +477,7 @@ class Mod(commands.Cog):
             return
 
         await helper_respond_to_interaction(message=f"{user} ({user.id}) is now unbanned.", interaction=interaction)
+        await delete_timed_ban_for_user_id(user_id=user.id, guild_id=interaction.guild.id) # just in case on_member_unban doesn't fire for whatever possible reason
         await post_action_log(author=interaction.user, target=user, action=ActionType.Unban, channel=await get_log_channel(guild=interaction.guild, log_channel_type=LogChannelType.ModLogs), reason=reason, color=discord.Color(0xFFFFFF))
 
     @app_commands.default_permissions(moderate_members=True)
