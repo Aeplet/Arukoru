@@ -121,7 +121,7 @@ class Mod(commands.Cog):
             await database.execute("INSERT INTO timed_bans (guild_id, user_id, unban_unix_timestamp) VALUES (?, ?, ?)", parameters=(interaction.guild.id, user.id, unban_unix_timestamp,))
         
         await helper_respond_to_interaction(interaction=interaction, message=f"{user} ({user.id}) is now banned{f" until <t:{unban_unix_timestamp}>" if unban_unix_timestamp is not None else ""}.", ephemeral=ephemeral_response)
-        await post_action_log(author=interaction.user, target=user, action=ActionType.Ban, channel=await get_log_channel(guild=interaction.guild, log_channel_type=LogChannelType.ModLogs), reason=reason, color=discord.Color.red(), note=f"Timed ban: Expires <t:{unban_unix_timestamp}>")
+        await post_action_log(author=interaction.user, target=user, action=ActionType.Ban, channel=await get_log_channel(guild=interaction.guild, log_channel_type=LogChannelType.ModLogs), reason=reason, color=discord.Color.red(), note=f"Timed ban: Expires <t:{unban_unix_timestamp}>" if length is not None else None)
 
     async def execute_kick_command(self, interaction: discord.Interaction, user: discord.Member, reason: str = None, silent: bool = False, ephemeral_response: bool = False):
         await interaction.response.defer()
